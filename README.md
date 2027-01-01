@@ -39,10 +39,12 @@ Files written by each run:
 - `docs/data/timeline.csv` - count history
 - `docs/data/state.json` - what has already been seen, so a sheet is reported once
 
-## Limits to be honest about
+## Where it stops
 
-- GitHub's scheduled jobs can run late when it is busy. Times in the files are when the tracker actually checked.
-- Counts come from the portal's per-election stats, and detail comes from its latest-uploads feed, which returns the most recent 100 documents.
-- If the portal changes its address or API, the tracker stops and says so in the log.
+I would rather put this up front than have someone find out later.
+
+- GitHub does not run these jobs on the dot. When it is busy a check can come minutes late, and the file keeps the time the check really ran.
+- The portal has no one page that lists every sheet. Counts come from the per-election stats it serves, and I only see the newest 100 uploads in its feed. Older sheets drop off the feed and cannot be followed there.
+- If INEC moves the portal or changes its API, the job fails and the error shows in the Actions log. It does not guess.
 
 Emmanuel Awoyo
