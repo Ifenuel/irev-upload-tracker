@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IREV upload tracker</title>
+<style>
+  :root { --ink:#111; --muted:#5b6470; --line:#e2e6ec; --bg:#f7f8fa; --ok:#0a7d3b; --warn:#b3261e; --accent:#12508f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:18px 16px; }
+  h1 { font-size:19px; margin:0 0 4px; letter-spacing:-0.01em; }
+  .sub { color:var(--muted); font-size:13px; margin:0; }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:14px; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  .big { display:flex; gap:18px; flex-wrap:wrap; align-items:baseline; }
+  .num { font-size:30px; font-weight:650; letter-spacing:-0.02em; }
+  .lbl { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:0.04em; }
+  .bar { height:10px; background:#e9edf2; border-radius:6px; overflow:hidden; margin:12px 0 6px; }
+  .bar > div { height:100%; background:var(--ok); width:0; transition: width .4s; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:0.03em; }
+  td.r, th.r { text-align:right; font-variant-numeric: tabular-nums; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:999px; font-size:11px; font-weight:600; }
+  .tag.new { background:#e6f4ec; color:var(--ok); }
+  .tag.changed { background:#fbe9e7; color:var(--warn); }
+  .empty { color:var(--muted); font-size:13px; }
+  a { color:var(--accent); }
+  .note { color:var(--muted); font-size:12px; margin-top:10px; }
+  .ev { overflow-wrap:anywhere; }
+  select { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  .row { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>IREV upload tracker</h1>
+  <p class="sub">Reads the public INEC result portal and records what is uploaded, with times. Not affiliated with INEC.</p>
+</header>
+<main>
+  <section>
+    <div class="row">
+      <h2 id="headline">Loading</h2>
+      <span class="sub" id="updated"></span>
+    </div>
+    <div class="big">
+      <div><div class="num" id="up">-</div><div class="lbl">Sheets uploaded</div></div>
+      <div><div class="num" id="ex">-</div><div class="lbl">Polling units</div></div>
+      <div><div class="num" id="pct">-</div><div class="lbl">Uploaded</div></div>
+      <div><div class="num" id="chg">-</div><div class="lbl">Replaced sheets</div></div>
+    </div>
+    <div class="bar"><div id="fill"></div></div>
+    <div class="sub" id="scope"></div>
+  </section>
+
+  <section>
+    <h2>Elections tracked</h2>
+    <div class="row">
+      <select id="filter"><option value="all">All</option><option value="1">Presidential</option><option value="3">Senate</option><option value="4">House of Reps</option></select>
+      <span class="sub" id="count"></span>
+    </div>
+    <table>
+      <thead><tr><th>Election</th><th>State</th><th class="r">Uploaded</th><th class="r">Polling units</th><th class="r">Percent</th><th>Last counted</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="6" class="empty">No counts yet.</td></tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>New and replaced sheets</h2>
+    <p class="sub" id="evnote"></p>
+    <table>
+      <thead><tr><th>Time seen</th><th>Change</th><th>Election</th><th>Polling unit</th><th>Sheet</th></tr></thead>
+      <tbody id="evs"><tr><td colspan="5" class="empty">Nothing logged yet.</td></tr></tbody>
+    </table>
+    <p class="note">Times are UTC. A "replaced" entry means the portal showed a different image for the same polling unit later. It does not by itself explain why.</p>
+  </section>
+
+  <section>
+    <h2>Downloads</h2>
+    <p class="sub">
+      <a href="data/status.json">status.json</a> &middot;
+      <a href="data/events.json">events.json</a> &middot;
+      <a href="data/timeline.csv">timeline.csv</a>
+    </p>
+  </section>
+</main>
+<script>
+const fmt = n => n == null ? "-" : n.toLocaleString();
+const utc = s => s ? s.replace("T"," ").replace("Z","") : "-";
+async function load() {
+  let st = null, ev = [];
+  try { st = await (await fetch("data/status.json?t=" + Date.now())).json(); } catch (e) {}
+  try { ev = await (await fetch("data/events.json?t=" + Date.now())).json(); } catch (e) {}
+  if (!st) { document.getElementById("headline").textContent = "No data file yet"; return; }
+  document.getElementById("updated").textContent = "Last check: " + utc(st.updated_at) + " UTC";
+  const rows = st.elections || [];
+  const counted = rows.filter(r => r.pus != null);
+  const up = counted.reduce((a,r) => a + (r.documents||0), 0);
+  const ex = counted.reduce((a,r) => a + (r.pus||0), 0);
+  const pres = counted.filter(r => r.type === 1);
+  const presUp = pres.reduce((a,r) => a + (r.documents||0), 0);
+  const presEx = pres.reduce((a,r) => a + (r.pus||0), 0);
+  const changed = ev.filter(e => e.change === "changed").length;
+  document.getElementById("headline").textContent = rows.length ? (pres.length ? "Presidential upload progress" : "Upload progress") : "Waiting for 2027 elections to appear on the portal";
+  document.getElementById("up").textContent = fmt(pres.length ? presUp : up);
+  document.getElementById("ex").textContent = fmt(pres.length ? presEx : ex);
+  const pct = (pres.length ? presEx : ex) ? ((pres.length ? presUp : up) / (pres.length ? presEx : ex) * 100) : 0;
+  document.getElementById("pct").textContent = pct.toFixed(1) + "%";
+  document.getElementById("fill").style.width = Math.min(100, pct) + "%";
+  document.getElementById("chg").textContent = fmt(changed);
+  document.getElementById("scope").textContent = "Tracking " + rows.length + " election" + (rows.length === 1 ? "" : "s") + " on the portal.";
+  renderRows(rows);
+  renderEvents(ev);
+}
+function renderRows(rows) {
+  const f = document.getElementById("filter").value;
+  const list = rows.filter(r => f === "all" || String(r.type) === f);
+  const tb = document.getElementById("rows");
+  document.getElementById("count").textContent = list.length + " shown";
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">No elections here yet.</td></tr>'; return; }
+  tb.innerHTML = list.map(r => {
+    const pct = r.pus ? ((r.documents||0) / r.pus * 100).toFixed(1) + "%" : "-";
+    return `<tr><td>${esc(r.name)}</td><td>${esc(r.state||"-")}</td><td class="r">${fmt(r.documents)}</td><td class="r">${fmt(r.pus)}</td><td class="r">${pct}</td><td>${r.seen ? utc(r.seen) : "-"}</td></tr>`;
+  }).join("");
+}
+function renderEvents(ev) {
+  const tb = document.getElementById("evs");
+  const list = ev.slice(-60).reverse();
+  document.getElementById("evnote").textContent = list.length ? "Showing the latest " + list.length + " logged." : "";
+  if (!list.length) return;
+  tb.innerHTML = list.map(e => `<tr class="ev"><td>${utc(e.t)}</td><td><span class="tag ${e.change}">${e.change}</span></td><td>${esc(e.election||"")}</td><td>${esc(e.pu_code||"")}<br><span class="sub">${esc(e.pu_name||"")}</span></td><td>${e.url ? `<a href="${esc(e.url)}" rel="noopener">sheet</a>` : "-"}${e.previous_url ? ` &middot; <a href="${esc(e.previous_url)}" rel="noopener">earlier</a>` : ""}</td></tr>`).join("");
+}
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+document.getElementById("filter").addEventListener("change", load);
+load();
+setInterval(load, 120000);
+</script>
+</body>
+</html>
