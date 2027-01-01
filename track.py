@@ -9,7 +9,9 @@ Reads only the public INEC result viewing portal API
   * every result sheet seen in the portal's latest-uploads feed, so a new
     sheet, or a sheet that is later replaced by another image, is logged
 
-No login, no private data, no writes to the portal. Standard library only.
+Only elections dated 16 January 2027 or 6 February 2027 are tracked, so old
+mock exercises on the portal are ignored. No login, no private data, no
+writes to the portal. Standard library only.
 """
 
 from __future__ import annotations
@@ -112,16 +114,6 @@ def discover_elections(include_mock: bool) -> list:
     return out
 
 
-def read_timeline() -> dict:
-    last = {}
-    if not TIMELINE_FILE.exists():
-        return last
-    with TIMELINE_FILE.open(newline="") as f:
-        for row in csv.DictReader(f):
-            last[row["election_id"]] = (row["pus"], row["documents"])
-    return last
-
-
 def append_timeline(rows: list) -> None:
     if not rows:
         return
@@ -190,7 +182,7 @@ def poll_stats(elections: list, state: dict, budget_s: int) -> dict:
     return known
 
 
-def poll_events(state: dict) -> list:
+def poll_events(state: dict, allowed: set) -> list:
     seen = state.setdefault("docs", {})
     events = load_json(EVENTS_FILE, [])
     d = fetch("elections/result/latest", timeout=45)
@@ -207,7 +199,7 @@ def poll_events(state: dict) -> list:
         else:
             el_id = doc.get("election_id")
             el_name = ""
-        if not el_id:
+        if not el_id or el_id not in allowed:
             continue
         pu_code = doc.get("pu_code") or doc.get("name") or doc.get("_id")
         dcm = doc.get("document") or {}
@@ -316,8 +308,10 @@ def main() -> int:
         poll_stats(elections, state, args.stats_budget)
 
     new_events = []
+    allowed = {e["id"] for e in elections}
     try:
-        new_events = poll_events(state)
+        if allowed:
+            new_events = poll_events(state, allowed)
     except Exception as e:
         print(f"latest-uploads poll failed: {e}", file=sys.stderr)
 
